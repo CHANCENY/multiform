@@ -6,6 +6,10 @@ namespace Simp\Multiform\lib;
 
 use InvalidArgumentException;
 use Simp\Multiform\lib\field\FieldBase;
+use Simp\Multiform\lib\form\Form;
+use Simp\Multiform\lib\wrapper\FormStateSessionStore;
+use Simp\Multiform\lib\wrapper\MultiStepFormStyles;
+use Simp\Multiform\lib\wrapper\MultiStepFormWrapper;
 use FieldTypeInterface;
 
 /**
@@ -16,6 +20,237 @@ use FieldTypeInterface;
  */
 class Helper
 {
+    /**
+     * Creates a field from its type and configuration settings.
+     *
+     * Setting names may use camelCase or snake_case and are applied through
+     * the corresponding public setter (for example, htmlClass uses setHtmlClass).
+     *
+     * @param array $settings Field settings, including a supported type.
+     *
+     * @return FieldBase The configured field.
+     */
+    public static function createField(array $settings): FieldBase
+    {
+        if (!isset($settings['type']) || !is_string($settings['type']) || trim($settings['type']) === '') {
+            throw new InvalidArgumentException('Field settings must include a non-empty string type.');
+        }
+
+        $type = $settings['type'];
+        $supportedFields = [
+            'Text',
+            'Textarea',
+            'Email',
+            'Password',
+            'Hidden',
+            'Search',
+            'Url',
+            'Tel',
+            'Number',
+            'Range',
+            'Date',
+            'DateTimeLocal',
+            'Month',
+            'Week',
+            'Time',
+            'Color',
+            'Checkbox',
+            'Radio',
+            'File',
+            'Image',
+            'Button',
+            'Submit',
+            'Reset',
+            'Select',
+            'MultiSelect',
+            'Option',
+            'Datalist',
+            'Fieldset',
+            'Output',
+            'Progress',
+            'Meter',
+        ];
+        $typeKey = strtolower(preg_replace('/[^a-zA-Z0-9]/', '', $type));
+        $fieldClass = null;
+        foreach ($supportedFields as $supportedField) {
+            if ($typeKey === strtolower($supportedField)) {
+                $fieldClass = __NAMESPACE__ . '\\field\\' . $supportedField;
+                break;
+            }
+        }
+        if ($fieldClass === null) {
+            throw new InvalidArgumentException(sprintf('Unsupported field type "%s".', $type));
+        }
+
+        $field = new $fieldClass();
+        unset($settings['type']);
+        foreach ($settings as $name => $value) {
+            if (!is_string($name)) {
+                throw new InvalidArgumentException('Field setting names must be strings.');
+            }
+            $setterName = preg_replace_callback(
+                '/[-_]([a-zA-Z])/',
+                static function (array $matches): string {
+                    return strtoupper($matches[1]);
+                },
+                $name
+            );
+            if (strtolower($setterName) === 'ariaattributes') {
+                $setterName = 'AriaAttribtues';
+            }
+            $setter = 'set' . ucfirst($setterName);
+            if (!is_callable([$field, $setter])) {
+                throw new InvalidArgumentException(sprintf('Unsupported setting "%s" for field type "%s".', $name, $type));
+            }
+            $field->{$setter}($value);
+        }
+
+        return $field;
+    }
+
+    /**
+     * Creates a basic or multi-step form from settings and field definitions.
+     *
+     * Basic forms accept a flat list of field objects or field settings.
+     * Multi-step forms accept step-title => field-list pairs, or step
+     * definitions containing title, fields, and an optional icon.
+     *
+     * The form type defaults to "basic". Multi-step settings require a
+     * FormStateSessionStore instance under "store".
+     *
+     * @param array $settings Form configuration, including its type.
+     * @param array $fields   Field definitions or step definitions.
+     *
+     * @return Form|MultiStepFormWrapper The configured form.
+     */
+    public static function createForm(array $settings, array $fields)
+    {
+        $type = $settings['type'] ?? 'basic';
+        if (!is_string($type)) {
+            throw new InvalidArgumentException('Form type must be a string.');
+        }
+
+        $formType = strtolower(str_replace(['-', '_'], '', $type));
+        if (!in_array($formType, ['basic', 'multistep'], true)) {
+            throw new InvalidArgumentException(sprintf('Unsupported form type "%s".', $type));
+        }
+
+        $attributes = $settings['attributes'] ?? [];
+        if (!is_array($attributes)) {
+            throw new InvalidArgumentException('Form attributes must be an array.');
+        }
+        $reservedSettings = ['type', 'attributes'];
+        if ($formType === 'multistep') {
+            $reservedSettings = array_merge($reservedSettings, [
+                'store',
+                'styles',
+                'step_parameter',
+                'action_parameter',
+            ]);
+        }
+        foreach ($settings as $name => $value) {
+            if (!is_string($name)) {
+                throw new InvalidArgumentException('Form setting names must be strings.');
+            }
+            if (!in_array($name, $reservedSettings, true)) {
+                $attributes[$name] = $value;
+            }
+        }
+
+        if ($formType === 'basic') {
+            $form = new Form();
+            $method = $attributes['method'] ?? null;
+            $action = $attributes['action'] ?? null;
+            unset($attributes['method'], $attributes['action']);
+            $form->setAttributes($attributes);
+            if ($method !== null) {
+                $form->setMethod($method);
+            }
+            if ($action !== null) {
+                $form->setAction($action);
+            }
+            foreach (self::buildFields($fields) as $key => $field) {
+                $form->addField($field, is_string($key) ? $key : null);
+            }
+
+            return $form;
+        }
+
+        $store = $settings['store'] ?? null;
+        if (!$store instanceof FormStateSessionStore) {
+            throw new InvalidArgumentException('Multi-step forms require a FormStateSessionStore under "store".');
+        }
+        $styles = $settings['styles'] ?? null;
+        if (is_string($styles)) {
+            $styles = new MultiStepFormStyles($styles);
+        } elseif ($styles !== null && !$styles instanceof MultiStepFormStyles) {
+            throw new InvalidArgumentException('Multi-step form styles must be a preset name or MultiStepFormStyles instance.');
+        }
+
+        $method = $attributes['method'] ?? null;
+        $action = $attributes['action'] ?? null;
+        unset($attributes['method'], $attributes['action']);
+        $form = new MultiStepFormWrapper($store, $styles);
+        foreach ($attributes as $name => $value) {
+            $form->setAttribute((string) $name, $value);
+        }
+        if ($method !== null) {
+            $form->setMethod($method);
+        }
+        if ($action !== null) {
+            $form->setAction($action);
+        }
+        if (array_key_exists('step_parameter', $settings) || array_key_exists('action_parameter', $settings)) {
+            $form->setParameterNames(
+                $settings['step_parameter'] ?? '_multistep_step',
+                $settings['action_parameter'] ?? '_multistep_action'
+            );
+        }
+
+        foreach ($fields as $stepKey => $step) {
+            if (!is_array($step)) {
+                throw new InvalidArgumentException('Each multi-step form step must be an array.');
+            }
+            if (array_key_exists('fields', $step)) {
+                $stepFields = $step['fields'];
+                $title = $step['title'] ?? (is_string($stepKey) ? $stepKey : '');
+                $icon = $step['icon'] ?? '';
+            } else {
+                $stepFields = $step;
+                $title = is_string($stepKey) ? $stepKey : '';
+                $icon = '';
+            }
+            if (!is_array($stepFields) || !is_string($title) || !is_string($icon)) {
+                throw new InvalidArgumentException('A step must have an array of fields and string title and icon values.');
+            }
+            $form->addStep($title, array_values(self::buildFields($stepFields)), $icon);
+        }
+
+        return $form;
+    }
+
+    /**
+     * Builds field objects from field instances or field settings.
+     *
+     * @param array $fields Field objects or setting arrays.
+     *
+     * @return FieldTypeInterface[] Fields retaining their original keys.
+     */
+    private static function buildFields(array $fields): array
+    {
+        foreach ($fields as $key => $field) {
+            if ($field instanceof FieldTypeInterface) {
+                continue;
+            }
+            if (!is_array($field)) {
+                throw new InvalidArgumentException('Each field must be a FieldTypeInterface object or a field settings array.');
+            }
+            $fields[$key] = self::createField($field);
+        }
+
+        return $fields;
+    }
+
     /**
      * Escapes a scalar value for safe use in HTML text or an attribute.
      *
