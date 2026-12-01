@@ -32,6 +32,12 @@ $name = Helper::createField([
     'name' => 'name',
     'label' => 'Your name',
     'required' => true,
+    'html_id' => 'hellp',
+    'maxlength' => 50,
+    'attributes' => [
+        'title' => 'my title example',
+        'sex' => 50,
+    ],
 ]);
 
 $basicForm = Helper::createForm(

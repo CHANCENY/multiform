@@ -70,6 +70,16 @@ final class HelperTest extends TestCase
         self::assertTrue($field->isRequired());
     }
 
+    public function testRenderFieldPreservesAttributesProvidedToCreateField(): void
+    {
+        $field = Helper::createField([
+            'type' => 'text',
+            'attributes' => ['title' => 'My title example'],
+        ]);
+
+        self::assertStringContainsString('title="My title example"', Helper::renderField($field));
+    }
+
     public function testCreateFieldSupportsDashedFieldTypes(): void
     {
         $field = Helper::createField(['type' => 'datetime-local']);

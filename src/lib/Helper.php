@@ -492,7 +492,9 @@ class Helper
         $attributes = $field->getAttributes();
         $attributes['id'] = $field->getHtmlId() !== '' ? $field->getHtmlId() : null;
         $attributes['class'] = $field->getHtmlClass() ? implode(' ', $field->getHtmlClass()) : null;
-        $attributes['title'] = $field->getTitle();
+        if ($field->getTitle() !== '') {
+            $attributes['title'] = $field->getTitle();
+        }
         $attributes['lang'] = $field->getLang();
         $attributes['tabindex'] = $field->getTabindex() ?: null;
         $attributes['hidden'] = $field->isHidden();
