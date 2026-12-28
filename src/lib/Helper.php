@@ -236,7 +236,7 @@ class Helper
      *
      * @return FieldTypeInterface[] Fields retaining their original keys.
      */
-    private static function buildFields(array $fields): array
+    public static function buildFields(array $fields): array
     {
         foreach ($fields as $key => $field) {
             if ($field instanceof FieldTypeInterface) {
@@ -487,7 +487,7 @@ class Helper
      *
      * @return array Attributes ready for HTML serialization.
      */
-    private static function fieldAttributes(FieldBase $field): array
+    public static function fieldAttributes(FieldBase $field): array
     {
         $attributes = $field->getAttributes();
         $attributes['id'] = $field->getHtmlId() !== '' ? $field->getHtmlId() : null;
@@ -523,7 +523,7 @@ class Helper
      *
      * @return string The label markup, or an empty string.
      */
-    private static function renderLabel(FieldBase $field): string
+    public static function renderLabel(FieldBase $field): string
     {
         if ($field->getLabel() === '') {
             return '';
@@ -543,7 +543,7 @@ class Helper
      *
      * @return bool True when the attribute is boolean.
      */
-    private static function isBooleanAttribute(string $name): bool
+    public static function isBooleanAttribute(string $name): bool
     {
         return in_array(strtolower($name), [
             'allowfullscreen',
